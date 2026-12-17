@@ -38,6 +38,21 @@ describe('formatAddress', () => {
   it('should handle empty string', () => {
     expect(formatAddress('')).toBe('');
   });
+
+  it('should keep one character below the truncation boundary unchanged', () => {
+    expect(formatAddress('0x1234567')).toBe('0x1234567');
+  });
+
+  it('should preserve checksum casing when truncating', () => {
+    const checksummed = '0xAbCdEf0123456789AbCdEf0123456789AbCdEf01';
+    expect(formatAddress(checksummed)).toBe('0xAbCd...Ef01');
+  });
+
+  it('should always return a compact address with a single ellipsis', () => {
+    const formatted = formatAddress('0x1234567890abcdef1234567890abcdef12345678');
+    expect(formatted.match(/\.\.\./g)).toHaveLength(1);
+    expect(formatted).toBe(`${formatted.slice(0, 6)}...${formatted.slice(-4)}`);
+  });
 });
 
 // ============================================================================
@@ -80,6 +95,17 @@ describe('parseBalance', () => {
     const thousandEth = '1000000000000000000000';
     expect(parseBalance(thousandEth)).toBe('1000.0000');
   });
+
+  it('should truncate extra precision instead of rounding', () => {
+    // 1.999999999999999999 ETH should not round up to 2.0000
+    expect(parseBalance('1999999999999999999')).toBe('1.9999');
+  });
+
+  it('should support more than four decimal places', () => {
+    expect(parseBalance('123456789012345678901234567890', 6)).toBe(
+      '123456789012.345678'
+    );
+  });
 });
 
 // ============================================================================
@@ -105,6 +131,15 @@ describe('formatBalanceForDisplay', () => {
 
   it('should round up correctly', () => {
     expect(formatBalanceForDisplay('1.9999', 2)).toBe('2.00');
+  });
+
+  it('should handle empty input and negative balances', () => {
+    expect(formatBalanceForDisplay('')).toBe('0.000');
+    expect(formatBalanceForDisplay('-2.34567')).toBe('-2.346');
+  });
+
+  it('should support zero decimals', () => {
+    expect(formatBalanceForDisplay('1.6', 0)).toBe('2');
   });
 });
 
@@ -152,6 +187,25 @@ describe('fetchWalletBalance', () => {
 
     const result = await fetchWalletBalance(mockProvider as any, mockAddress);
     expect(result).toBeNull();
+  });
+
+  it('should return null when balance response is null', async () => {
+    const mockProvider = {
+      request: jest.fn().mockResolvedValue(null),
+    };
+
+    const result = await fetchWalletBalance(mockProvider as any, mockAddress);
+    expect(result).toBeNull();
+  });
+
+  it('should format a zero balance', async () => {
+    const mockProvider = {
+      request: jest.fn().mockResolvedValue('0'),
+    };
+
+    const result = await fetchWalletBalance(mockProvider as any, mockAddress);
+
+    expect(result).toEqual({ raw: '0', formatted: '0.0000' });
   });
 });
 
@@ -206,5 +260,16 @@ describe('disconnectWallet', () => {
 
     expect(setDisconnected).toHaveBeenCalledTimes(1);
     expect(clearError).toHaveBeenCalledTimes(1);
+  });
+
+  it('should disconnect before clearing the error', () => {
+    const setDisconnected = jest.fn();
+    const clearError = jest.fn();
+
+    disconnectWallet(setDisconnected, clearError);
+
+    expect(setDisconnected.mock.invocationCallOrder[0]).toBeLessThan(
+      clearError.mock.invocationCallOrder[0]
+    );
   });
 });
